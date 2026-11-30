@@ -282,14 +282,63 @@ def build_markdown(cfg, today, plan_date, results, selected, active,
     lines.append("### {} 当前持仓/挂单（{}笔）".format(
         "三" if exit_proposals else "二", len(active)))
     if active:
-        lines.append("| 品种 | 方向 | 状态 | 挂单价/开仓价 | 止损 | 手数 |")
-        lines.append("| --- | --- | --- | --- | --- | --- |")
+        lines.append("#### 完整挂单/持仓信息")
         for p in active:
             st = "待成交" if p.get("status") == "pending" else "持仓中"
-            lines.append("| {name} | {d} | {st} | {e} | {sl} | {lots} |".format(
-                name=p["name"], d=dir_cn(p["direction"]), st=st,
-                e=p.get("entry_price", p.get("fill_price", "")),
-                sl=p["stop_loss"], lots=p.get("lots_open", p["lots"])))
+            direction = p["direction"]
+            entry = p.get("entry_price", p.get("fill_price"))
+            stop = p["stop_loss"]
+            tp1 = p.get("tp1")
+            tp2 = p.get("tp2")
+            atr = p.get("atr", 0)
+            mult = p.get("multiplier", 5)
+            lots = p.get("lots_open", p["lots"])
+
+            # 价差方向修正：做多 entry→stop 向下，做空向上
+            if direction == "long":
+                risk_pts = round(entry - stop, 2)        # 正
+                reward_tp1_pts = round(tp1 - entry, 2) if tp1 else None
+                reward_tp2_pts = round(tp2 - entry, 2) if tp2 else None
+            else:
+                risk_pts = round(stop - entry, 2)        # 正（做空 stop>entry）
+                reward_tp1_pts = round(entry - tp1, 2) if tp1 else None
+                reward_tp2_pts = round(entry - tp2, 2) if tp2 else None
+
+            risk_pct = round(risk_pts / entry * 100, 2) if entry else None
+            risk_per_lot = round(risk_pts * mult, 2)   # 每手风险金额
+            rr_tp1 = round(reward_tp1_pts / risk_pts, 2) if (risk_pts and reward_tp1_pts) else None
+            rr_tp2 = round(reward_tp2_pts / risk_pts, 2) if (risk_pts and reward_tp2_pts) else None
+            reward_tp1_per_lot = round(reward_tp1_pts * mult, 2) if reward_tp1_pts else None
+            reward_tp2_per_lot = round(reward_tp2_pts * mult, 2) if reward_tp2_pts else None
+
+            lines.append("")
+            lines.append("**{name} {d} · {st}**（{id}）".format(
+                name=p["name"], d=dir_cn(direction), st=st, id=p["id"]))
+            lines.append("| 项 | 值 |")
+            lines.append("| --- | --- |")
+            lines.append("| 入场价 entry | **{}** |".format(entry))
+            lines.append("| 止损 stop | {}（价差 {:+} 点，每手亏 {:+} 元，风险 {:.2f}%） |".format(
+                stop, -risk_pts, -risk_per_lot, risk_pct if risk_pct else 0))
+            if tp1 is not None:
+                lines.append("| 止盈 TP1 | {}（价差 {:+} 点，每手盈 {:+} 元，盈亏比 1:{:.2f}） |".format(
+                    tp1, reward_tp1_pts, reward_tp1_per_lot, rr_tp1 if rr_tp1 else 0))
+            if tp2 is not None:
+                lines.append("| 止盈 TP2 | {}（价差 {:+} 点，每手盈 {:+} 元，盈亏比 1:{:.2f}） |".format(
+                    tp2, reward_tp2_pts, reward_tp2_per_lot, rr_tp2 if rr_tp2 else 0))
+            lines.append("| 手数 / 乘数 | {} 手 × {} = 合约乘数 {} 元/点 |".format(lots, mult, mult))
+            if atr:
+                lines.append("| 20日 ATR | {:.2f} 点（波动参考） |".format(atr))
+
+            # AI 调整说明
+            if p.get("signal", {}).get("ai_adjusted"):
+                reason = p["signal"].get("ai_adjust_reason", "")
+                lines.append("| AI 调整 | ✅ {} |".format(reason))
+
+            # 挂单有效期提醒（pending 状态）
+            if p.get("status") == "pending":
+                plan = p.get("plan_date", "")
+                created = p.get("created_date", "")
+                lines.append("| 挂单有效期 | 创建 {}，计划交易日 {}（到期前请确认是否需要重挂） |".format(created, plan))
     else:
         lines.append("（无）")
     lines.append("")
