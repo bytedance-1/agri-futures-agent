@@ -38,13 +38,13 @@
     "direction": "long",
     "status": "pending",
     "plan_date": "2026-11-30",
-    "entry_price": 5980.0,
+    "entry_price": 5940.0,
     "lots": 1,
     "lots_open": 1,
     "stop_loss": 5873.69,
     "initial_stop": 5875.69,
-    "tp1": 6086.31,
-    "tp2": 6157.18,
+    "tp1": 6046.31,
+    "tp2": 6117.18,
     "tp1_done": false,
     "atr": 70.87,
     "multiplier": 5,
@@ -58,7 +58,9 @@
       "body_pct": 0.92,
       "close_pos": 0.65,
       "ma20": 5826.3,
-      "ma60": 5866.0
+      "ma60": 5866.0,
+      "ai_adjusted": true,
+      "ai_adjust_reason": "原挂单价5980.0为11-27日内高点，溢价36点；下调至5940贴近11-30收盘5944，减少追价风险"
     }
   }
 ]
