@@ -45,7 +45,7 @@ def fmt_int(v):
     return int(v) if v == int(v) else v
 
 
-def main():
+def main(args=None):
     cfg = load_config()
     products = list(cfg["products"].keys())
     symbols = [cfg["products"][p]["sina"] for p in products]
@@ -171,8 +171,16 @@ def main():
     md = build_markdown(cfg, today, plan_date, results, selected, active,
                         exit_proposals, bars_by_prod, rt)
     title = "【期货组合】盘后信号 {} 生成{}条挂单".format(today, len(selected))
-    push(title, md, cfg)
-    print(md)
+
+    # 推送 / 写文件 / stdout 三种输出方式，由 args 控制
+    if args and not args.no_push:
+        push(title, md, cfg)
+    if args and args.out:
+        with open(args.out, "w", encoding="utf-8") as f:
+            f.write(md)
+        print("[out] Markdown 已写入 {}".format(args.out))
+    else:
+        print(md)
 
 
 def build_markdown(cfg, today, plan_date, results, selected, active,
@@ -595,4 +603,10 @@ def render_exit_proposal(cfg, prop, lines):
 
 
 if __name__ == "__main__":
-    main()
+    import argparse
+    ap = argparse.ArgumentParser(description="盘后信号生成")
+    ap.add_argument("--no-push", action="store_true",
+                    help="不自动推送 Server酱，由调用方推送（AI 复核后统一推）")
+    ap.add_argument("--out", default=None,
+                    help="把生成的 Markdown 写到指定文件，方便后续追加复核内容")
+    main(ap.parse_args())
