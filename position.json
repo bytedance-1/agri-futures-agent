@@ -38,13 +38,13 @@
     "direction": "long",
     "status": "pending",
     "plan_date": "2026-12-03",
-    "entry_price": 5860.0,
+    "entry_price": 5889.0,
     "lots": 1,
     "lots_open": 1,
-    "stop_loss": 5753.69,
+    "stop_loss": 5782.69,
     "initial_stop": 5753.69,
-    "tp1": 5966.31,
-    "tp2": 6037.18,
+    "tp1": 5995.31,
+    "tp2": 6066.18,
     "tp1_done": false,
     "atr": 70.87,
     "multiplier": 5,
@@ -61,7 +61,8 @@
       "ma60": 5860.7,
       "ai_adjusted": true,
       "ai_adjust_reason": "原挂单价5940.0远离当前价5884，今日最高仅5924未触发；下调至5860贴近MA60=5866均线支撑，等待缩量企稳回踩入场；延长plan_date至2026-12-03给量能恢复窗口",
-      "atr": 69.64
+      "atr": 69.64,
+      "direction_fixed": "从5860.0修正到5889.0（方向反了）"
     }
   },
   {

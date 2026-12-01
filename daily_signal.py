@@ -120,6 +120,56 @@ def main(args=None):
 
     refresh_stale_signal(active, bars_by_prod)
 
+    # ---- 校验 pending 挂单的条件单方向有效性 ----
+    # 云条件单（trigger order）规则：
+    #   做多 long → entry 必须 > 当前价（追涨确认突破）
+    #   做空 short → entry 必须 < 当前价（追跌确认跌破）
+    # 如果方向反了，脚本自动修正 entry 到正确方向 + tick_offset
+    def validate_trigger_direction(active, bars_by_prod, tick_offset=5):
+        """tick_offset: 条件单触发价偏离当前价的最小 tick 数"""
+        for p in active:
+            if p.get("status") != "pending":
+                continue
+            prod = p.get("product")
+            if prod not in bars_by_prod:
+                continue
+            bars = bars_by_prod[prod]
+            current = bars[-1]["close"]
+            entry = p.get("entry_price")
+            direction = p.get("direction")
+
+            valid = (
+                (direction == "long" and entry > current) or
+                (direction == "short" and entry < current)
+            )
+            if not valid:
+                # 自动修正到正确方向
+                if direction == "long":
+                    new_entry = round(current + tick_offset, 2)
+                else:
+                    new_entry = round(current - tick_offset, 2)
+                print(f"⚠️ [{p['id']}] 条件单方向无效：{direction} entry={entry} {'<=' if direction=='long' else '>='} current={current}")
+                print(f"   → 自动修正为 entry={new_entry}（{tick_offset} tick 偏移量）")
+                p["entry_price"] = new_entry
+                # 同时重算止损止盈（保持 ATR 比例不变）
+                atr = p.get("atr", 0) or 0
+                if atr > 0:
+                    sm_cfg = cfg["exit"]
+                    if direction == "long":
+                        p["stop_loss"] = round(new_entry - sm_cfg["stop_atr_mult"] * atr, 2)
+                        p["tp1"] = round(new_entry + sm_cfg["tp1_atr_mult"] * atr, 2)
+                        p["tp2"] = round(new_entry + sm_cfg["tp2_atr_mult"] * atr, 2)
+                    else:
+                        p["stop_loss"] = round(new_entry + sm_cfg["stop_atr_mult"] * atr, 2)
+                        p["tp1"] = round(new_entry - sm_cfg["tp1_atr_mult"] * atr, 2)
+                        p["tp2"] = round(new_entry - sm_cfg["tp2_atr_mult"] * atr, 2)
+                p.setdefault("signal", {})["direction_fixed"] = {
+                    "from": entry, "to": new_entry, "current": current,
+                    "reason": "条件单方向反了（价格已达到），自动修正"
+                }
+
+    validate_trigger_direction(active, bars_by_prod)
+
     # ---- 择优：同方向多信号保留成交量放大最高者；再应用组合约束 ----
     signals.sort(key=lambda s: s["vol_ratio"], reverse=True)
     selected = []
