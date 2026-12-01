@@ -99,6 +99,27 @@ def main(args=None):
         except Exception as e:  # noqa
             results.append((prod, None, "出错: {}".format(e)))
 
+    # ---- 刷新 pending 挂单里的陈旧信号数据 ----
+    # 原挂单的 signal.ma20/ma60 可能是创建那天的值，需要用今日 MA 覆盖，
+    # 避免 AI 复核时基于陈旧数据（比如 MA60 实际已经下移了，但挂单里还记着上周的值）
+    def refresh_stale_signal(active, bars_by_prod):
+        import numpy as np
+        for p in active:
+            prod = p.get("product")
+            sig = p.get("signal", {})
+            if prod not in bars_by_prod:
+                continue
+            bars = bars_by_prod[prod]
+            closes = [b["close"] for b in bars]
+            sig["ma20"] = round(float(np.mean(closes[-20:])), 2)
+            sig["ma60"] = round(float(np.mean(closes[-60:])), 2)
+            if len(bars) >= 20:
+                from common import wilder_atr
+                atr = wilder_atr(bars, 20)
+                sig["atr"] = round(atr[-1], 2)
+
+    refresh_stale_signal(active, bars_by_prod)
+
     # ---- 择优：同方向多信号保留成交量放大最高者；再应用组合约束 ----
     signals.sort(key=lambda s: s["vol_ratio"], reverse=True)
     selected = []
