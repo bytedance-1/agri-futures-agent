@@ -37,19 +37,19 @@
     "name": "锰硅",
     "direction": "long",
     "status": "pending",
-    "plan_date": "2026-12-03",
-    "entry_price": 5889.0,
+    "plan_date": "2026-12-05",
+    "entry_price": 5905.0,
     "lots": 1,
     "lots_open": 1,
-    "stop_loss": 5782.69,
+    "stop_loss": 5798.69,
     "initial_stop": 5753.69,
-    "tp1": 5995.31,
-    "tp2": 6066.18,
+    "tp1": 6011.31,
+    "tp2": 6082.18,
     "tp1_done": false,
     "atr": 70.87,
     "multiplier": 5,
-    "margin_per_lot": 3588.0,
-    "risk_per_lot": 541.6,
+    "margin_per_lot": 3543.0,
+    "risk_per_lot": 531.55,
     "created_date": "2026-11-27",
     "signal": {
       "vol_ratio": 1.69,
@@ -62,7 +62,18 @@
       "ai_adjusted": true,
       "ai_adjust_reason": "原挂单价5940.0远离当前价5884，今日最高仅5924未触发；下调至5860贴近MA60=5866均线支撑，等待缩量企稳回踩入场；延长plan_date至2026-12-03给量能恢复窗口",
       "atr": 69.64,
-      "direction_fixed": "从5860.0修正到5889.0（方向反了）"
+      "direction_fixed": {
+        "from": 5889.0,
+        "to": 5905.0,
+        "current": 5900.0,
+        "reason": "方向反了自动修正 + AI 复核确认维持"
+      },
+      "ai_review": {
+        "2026-12-02": {
+          "action": "维持追涨方向+延长挂单期",
+          "reason": "脚本已判定原 entry=5889 方向反了（云条件单 long 应追涨>现价），自动修正到 5905；今日收盘+0.27%、最低 5862 踩 MA60 支撑但量能不足（量比0.65 分位0.12）；延长 plan_date 至周五等待量能恢复后真实突破。"
+        }
+      }
     }
   },
   {
@@ -70,7 +81,7 @@
     "product": "CS",
     "name": "玉米淀粉",
     "direction": "short",
-    "status": "pending",
+    "status": "cancelled",
     "plan_date": "2026-12-02",
     "entry_price": 2419.0,
     "lots": 2,
@@ -93,7 +104,15 @@
       "close_pos": 0.1,
       "ma20": 2466.2,
       "ma60": 2473.6,
-      "atr": 23.34
-    }
+      "atr": 23.34,
+      "ai_review": {
+        "2026-12-02": {
+          "action": "取消挂单",
+          "reason": "计划交易日到期 + 空头信号失效（价格触及 entry 后反弹收阳）"
+        }
+      }
+    },
+    "cancel_date": "2026-12-02",
+    "cancel_reason": "计划交易日 2026-12-02 到期未成交/持仓未更新；今日盘中 low=2419 触及 entry=2419 后价格反弹至收 2440(+0.70%)，空头动能耗尽，放弃此挂单"
   }
 ]
