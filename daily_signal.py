@@ -170,6 +170,42 @@ def main(args=None):
 
     validate_trigger_direction(active, bars_by_prod)
 
+    # ---- 安全网：检测 pending 挂单是否今日已成交 ----
+    # position_monitor 每 30 分钟跑一次，但若 cron 故障/夜盘漏监控，这里作为日终兜底
+    def daily_filled_check(active, bars_by_prod):
+        """用今日日线 high/low 检测 pending 挂单是否已被触发"""
+        for p in active:
+            if p.get("status") != "pending":
+                continue
+            prod = p.get("product")
+            if prod not in bars_by_prod:
+                continue
+            bars = bars_by_prod[prod]
+            today_bar = bars[-1]  # 今日（或最新）日线
+            entry = p["entry_price"]
+            direction = p["direction"]
+            high_, low_, open_ = today_bar["high"], today_bar["low"], today_bar["open"]
+
+            if direction == "long":
+                filled = high_ >= entry
+                gapped = open_ >= entry
+            else:
+                filled = low_ <= entry
+                gapped = open_ <= entry
+
+            if filled:
+                fill = open_ if gapped else entry
+                print(f"🔴 [安全网检测] {p['id']} 今日已成交！high={high_} low={low_} entry={entry}")
+                print(f"   自动更新: pending→open, fill={fill}, open_date={today_bar['date']}")
+                p["status"] = "open"
+                p["fill_price"] = fill
+                p["open_date"] = today_bar["date"]
+                # 止损止盈不变（用创建当天算的就行，成交价和 entry 一致）
+                p.setdefault("signal", {})["daily_check_note"] = \
+                    f"日终兜底检测成交（position_monitor 可能漏监控），fill={fill}"
+
+    daily_filled_check(active, bars_by_prod)
+
     # ---- 择优：同方向多信号保留成交量放大最高者；再应用组合约束 ----
     signals.sort(key=lambda s: s["vol_ratio"], reverse=True)
     selected = []
