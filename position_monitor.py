@@ -140,6 +140,7 @@ def main():
 
         # ---------------- 挂单待成交 ----------------
         if p["status"] == "pending":
+            # --- 优先级 1：节前强平 ---
             if flatten_now and p["plan_date"] == today:
                 events.append({
                     "product": p["name"], "direction": dir_cn(direction),
@@ -148,7 +149,38 @@ def main():
                 })
                 archive_one(p, q["last"], 0.0, "pre_flatten_cancel", today)
                 changed = True
-                continue  # 删除该挂单
+                continue
+
+            # --- 优先级 2：检测是否已成交（不管是不是 plan_date 当天！）---
+            # 挂单可能在 plan_date 之前就被触发（用户提前挂，或 AI 调整了 plan_date 但
+            # 用户照原 entry 挂了云条件单），这里必须每天都检测
+            def check_filled(direction, entry, open_, high_, low_):
+                if direction == "long":
+                    return (high_ >= entry, open_ >= entry)  # (filled, gapped)
+                return (low_ <= entry, open_ <= entry)
+
+            filled, gapped = check_filled(direction, p["entry_price"], q["open"], q["high"], q["low"])
+            if filled:
+                fill = q["open"] if gapped else p["entry_price"]
+                p["status"] = "open"
+                p["open_date"] = today
+                p["fill_price"] = fill
+                advice = "已成交。止损 {}，止盈1 {}，止盈2 {}。".format(
+                    p["stop_loss"], p["tp1"], p["tp2"])
+                if abs(fill - p["entry_price"]) > 1e-9:
+                    advice = "开盘跳空成交：成交价 {}（挂单价 {}）。".format(
+                        fill, p["entry_price"]) + advice
+                events.append({
+                    "product": p["name"], "direction": dir_cn(direction),
+                    "action": "挂单成交", "price": fill,
+                    "pnl": 0.0,
+                    "advice": advice,
+                })
+                changed = True
+                keep.append(p)
+                continue
+
+            # --- 优先级 3：过期删除（plan_date 之后还没成交）---
             if today > p["plan_date"]:
                 events.append({
                     "product": p["name"], "direction": dir_cn(direction),
@@ -158,33 +190,8 @@ def main():
                 archive_one(p, q["last"], 0.0, "expired", today)
                 changed = True
                 continue  # 删除该挂单
-            if today == p["plan_date"]:
-                # 与回测同口径：开盘已越过挂单价则按开盘价成交（跳空），否则按挂单价成交
-                if direction == "long":
-                    gapped = q["open"] >= p["entry_price"]
-                    filled = q["high"] >= p["entry_price"]
-                else:
-                    gapped = q["open"] <= p["entry_price"]
-                    filled = q["low"] <= p["entry_price"]
-                if filled:
-                    fill = q["open"] if gapped else p["entry_price"]
-                    p["status"] = "open"
-                    p["open_date"] = today
-                    p["fill_price"] = fill
-                    advice = "已成交。止损 {}，止盈1 {}，止盈2 {}。".format(
-                        p["stop_loss"], p["tp1"], p["tp2"])
-                    if abs(fill - p["entry_price"]) > 1e-9:
-                        advice = "开盘跳空成交：成交价 {}（挂单价 {}）。".format(
-                            fill, p["entry_price"]) + advice
-                    events.append({
-                        "product": p["name"], "direction": dir_cn(direction),
-                        "action": "挂单成交", "price": fill,
-                        "pnl": 0.0,
-                        "advice": advice,
-                    })
-                    changed = True
-                keep.append(p)
-                continue
+
+            # --- 还没成交，也没过期 ---
             keep.append(p)
             continue
 
