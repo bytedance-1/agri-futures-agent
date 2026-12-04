@@ -443,18 +443,18 @@ def build_signal(cfg, product, bars):
         return None, "趋势/收盘位置不满足"
     direction = "long" if long_ok else "short"
 
-    # ---------- 价格计算 ----------
+    # ---------- 价格计算（全部取整数，交易所最小 1 点）----------
     tick = float(p["tick"]) * f["entry_buffer_ticks"]
     if direction == "long":
-        entry = round(t["high"] + tick, 2)
-        stop = round(entry - ex["stop_atr_mult"] * atr20, 2)
-        tp1 = round(entry + ex["tp1_atr_mult"] * atr20, 2)
-        tp2 = round(entry + ex["tp2_atr_mult"] * atr20, 2)
+        entry = int(round(t["high"] + tick))
+        stop = int(round(entry - ex["stop_atr_mult"] * atr20))
+        tp1 = int(round(entry + ex["tp1_atr_mult"] * atr20))
+        tp2 = int(round(entry + ex["tp2_atr_mult"] * atr20))
     else:
-        entry = round(t["low"] - tick, 2)
-        stop = round(entry + ex["stop_atr_mult"] * atr20, 2)
-        tp1 = round(entry - ex["tp1_atr_mult"] * atr20, 2)
-        tp2 = round(entry - ex["tp2_atr_mult"] * atr20, 2)
+        entry = int(round(t["low"] - tick))
+        stop = int(round(entry + ex["stop_atr_mult"] * atr20))
+        tp1 = int(round(entry - ex["tp1_atr_mult"] * atr20))
+        tp2 = int(round(entry - ex["tp2_atr_mult"] * atr20))
 
     size = calc_size(cfg, product, entry, stop)
 
