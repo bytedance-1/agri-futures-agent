@@ -111,9 +111,54 @@ def is_trading_day(day, cfg=None, holidays=None):
     return day.isoformat() not in holidays
 
 
-def is_pre_closure_day(today, holidays=None, min_gap=3):
-    """今日是否为「周末/长假前最后一个交易日」：距下一交易日 >= min_gap 天（周末为 3 天）。"""
-    return (next_trading_day(today, holidays) - today).days >= min_gap
+def is_pre_closure_day(today, holidays=None, min_gap=3, only_holidays=False):
+    """今日是否为「长假/关键风险点前最后一个交易日」。
+
+    Args:
+        min_gap: 距下一交易日 >= min_gap 天视为风险关闭日。
+            周末 gap=3，春节 gap>=7。
+        only_holidays: True 时只检测长假（gap>=7），**周末（gap=3）不触发**。
+            False（默认）时周末和长假都触发（旧行为）。
+
+    用户现在的需求：允许持仓过周末，只禁止过节假日 + 主力换月。
+    所以 position_monitor 传 only_holidays=True。
+    """
+    gap = (next_trading_day(today, holidays) - today).days
+    if only_holidays:
+        # 只识别长假（gap >= 7 天），周末（gap=3）放行
+        return gap >= 7
+    return gap >= min_gap
+
+
+def is_contract_roll_day(today, next_month=None):
+    """今日是否为「主力合约换月前 2 个交易日」。
+
+    期货合约主力通常在每月第 3 周五附近换月。这里用简化规则：
+    - 每月第 3 个周五 ± 1 个交易日视为换月窗口
+    - 换月前 2 个交易日触发平旧主力提示
+
+    返回: (is_roll_day: bool, roll_target: str)
+        roll_target 示例：'2026-12-主力换月'
+    """
+    import calendar as cal
+    y, m = today.year, today.month
+    # 第 3 个周五 = 15-21 号之间的周五
+    friday_candidates = [d for d in range(15, 22)
+                         if cal.weekday(y, m, d) == 4]  # weekday 4=Friday
+    if not friday_candidates:
+        return False, None
+    third_friday = dt.date(y, m, friday_candidates[0])
+
+    # 换月窗口：第 3 周五 -2 到 +1 天（简单天数，不排除周末，position_monitor 会在交易日跑）
+    window = set()
+    for offset in (-2, -1, 0, 1):
+        d = third_friday + dt.timedelta(days=offset)
+        if d.month == m:
+            window.add(d)
+
+    if today in window:
+        return True, f"{y}-{m:02d}-主力换月"
+    return False, None
 
 
 def week_of(date):
