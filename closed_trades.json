@@ -177,27 +177,5 @@
     "created_date": "2026-11-27",
     "signal": null,
     "note": ""
-  },
-  {
-    "id": "CS-20261201-S",
-    "product": "CS",
-    "name": "玉米淀粉",
-    "direction": "short",
-    "status": "closed",
-    "entry_price": 2419,
-    "entry_planned": 2419.0,
-    "open_date": "2026-12-01",
-    "close_date": "2026-12-04",
-    "close_price": 2422,
-    "exit_reason": "pre_flatten",
-    "lots": 2,
-    "multiplier": 10,
-    "pnl": -60.0,
-    "stop_loss": 2454,
-    "tp1": 2384,
-    "tp2": 2360,
-    "created_date": "2026-12-01",
-    "signal": null,
-    "note": ""
   }
 ]
