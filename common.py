@@ -255,32 +255,47 @@ def fetch_realtime(symbols):
     """新浪实时行情。symbols 例如 ['M0','C0']。返回 {symbol: {...}}。"""
     if not symbols:
         return {}
-    url = "https://hq.sinajs.cn/list=" + ",".join("nf_" + s for s in symbols)
-    txt = http_get(url, headers={"Referer": "https://finance.sina.com.cn",
-                                 "User-Agent": "Mozilla/5.0"}, encoding="gbk")
+    # 分批请求，每批 5 个，避免新浪频率限制导致 403
+    BATCH = 5
     out = {}
-    for line in txt.splitlines():
-        m = re.match(r'var hq_str_nf_(\w+)="(.*?)";', line.strip())
-        if not m:
-            continue
-        sym, payload = m.group(1), m.group(2)
-        f = payload.split(",")
-        if len(f) < 15:
-            continue
-        try:
-            out[sym] = {
-                "name": f[0],
-                "time": f[1],
-                "open": float(f[2]),
-                "high": float(f[3]),
-                "low": float(f[4]),
-                "last": float(f[8]),
-                "oi": float(f[13]),
-                "volume": float(f[14]),
-                "date": f[17] if len(f) > 17 else dt.date.today().isoformat(),
-            }
-        except Exception:
-            continue
+    header = {"Referer": "https://finance.sina.com.cn",
+              "User-Agent": "Mozilla/5.0"}
+    for i in range(0, len(symbols), BATCH):
+        batch = symbols[i:i+BATCH]
+        url = "https://hq.sinajs.cn/list=" + ",".join("nf_" + s for s in batch)
+        # 加入随机重试，间隔递增
+        txt = None
+        for attempt in range(5):
+            try:
+                txt = http_get(url, headers=header, encoding="gbk")
+                break
+            except Exception:
+                import time as _t
+                _t.sleep(1.0 * (attempt + 1))
+        if txt is None:
+            continue  # 这一批失败就跳过
+        for line in txt.splitlines():
+            m = re.match(r'var hq_str_nf_(\w+)="(.*?)";', line.strip())
+            if not m:
+                continue
+            sym, payload = m.group(1), m.group(2)
+            f = payload.split(",")
+            if len(f) < 15:
+                continue
+            try:
+                out[sym] = {
+                    "name": f[0],
+                    "time": f[1],
+                    "open": float(f[2]),
+                    "high": float(f[3]),
+                    "low": float(f[4]),
+                    "last": float(f[8]),
+                    "oi": float(f[13]),
+                    "volume": float(f[14]),
+                    "date": f[17] if len(f) > 17 else dt.date.today().isoformat(),
+                }
+            except Exception:
+                continue
     return out
 
 
