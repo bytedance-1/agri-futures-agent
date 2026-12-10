@@ -177,5 +177,22 @@
     "created_date": "2026-11-27",
     "signal": null,
     "note": ""
+  },
+  {
+    "id": "CS-20261201-S",
+    "product": "CS",
+    "direction": "short",
+    "exit_reason": "stop",
+    "fill_price": 2419,
+    "close_price": 2418,
+    "stop_loss": 2419,
+    "tp1": 2384,
+    "tp2": 2360,
+    "pnl": 20,
+    "lots": 2,
+    "open_date": "2026-12-01",
+    "close_date": "2026-12-10",
+    "atr": 23.34,
+    "note": "用户手动上移止损到保本 2419 触发，成交 2418（滑点 1 点），实际 2 手"
   }
 ]

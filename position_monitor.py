@@ -260,18 +260,25 @@ def main():
         # 3. 第一止盈（减仓 + 止损上移保本）
         if tp1_hit and not p.get("tp1_done"):
             if lots_open <= 1:
-                action = "第一止盈·上移保本"
-                advice = ("单手持仓无法部分止盈：止损上移至保本 {}，继续持有博止盈2。"
-                          .format(fill_of(p)))
+                action = "TP1 ⚠️ 手动上移保本"
+                advice = (
+                    f"【手动操作提醒】手持仓 TP1={p['tp1']} 已触发！\n"
+                    f"  → 立刻把止损条件单上移到保本 {fill_of(p)}\n"
+                    f"  系统内部已自动上移 stop_loss，但你的券商条件单需要你手动改。"
+                )
                 pnl = 0.0
             else:
                 close_lots = int(math.floor(lots_open * float(cfg["exit"]["tp1_close_ratio"])))
                 close_lots = max(1, min(close_lots, lots_open - 1))
                 pnl = pnl_of(direction, fill_of(p), p["tp1"], mult, close_lots)
                 p["lots_open"] = lots_open - close_lots
-                action = "第一止盈·减仓{}手".format(close_lots)
-                advice = ("已减仓{}手止盈，剩余{}手止损上移至保本 {}。"
-                          .format(close_lots, p["lots_open"], fill_of(p)))
+                action = "TP1 ⚠️ 手动减仓{}手".format(close_lots)
+                advice = (
+                    f"【手动操作提醒】{lots_open} 手持仓 TP1={p['tp1']} 已触发！\n"
+                    f"  ① 立刻手动平 {close_lots} 手止盈（剩 {lots_open - close_lots} 手）\n"
+                    f"  ② 止损条件单上移到保本 {fill_of(p)}\n"
+                    f"  系统内部已自动上移 stop_loss 和减仓计数，但你的券商条件单需要你手动改。"
+                )
             p["stop_loss"] = fill_of(p)
             p["tp1_done"] = True
             events.append({
