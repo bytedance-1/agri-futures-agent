@@ -36,7 +36,7 @@
     "product": "RB",
     "name": "螺纹钢",
     "direction": "short",
-    "status": "pending",
+    "status": "cancelled",
     "plan_date": "2026-12-15",
     "entry_price": 2929,
     "lots": 2,
@@ -59,6 +59,8 @@
       "close_pos": 0.19,
       "ma20": 3019.65,
       "ma60": 3051.22
-    }
+    },
+    "cancel_date": "2026-12-15",
+    "cancel_reason": "AI复核取消：1) 挂单计划交易日(12-15)已到期，今日low=2933未触发entry=2929；2) 今日量能萎缩(量比0.84)，低开后反弹收2949，空头动能衰减；3) 需等待新放量信号再考虑"
   }
 ]
