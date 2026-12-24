@@ -78,10 +78,10 @@ def simulate(cfg, product, bars, holidays=None):
         for k in range(j, n):
             b = bars[k]
 
-            # 周末/长假前强制平仓（持仓不过周末/节假日）
+            # 法定节假日前强制平仓（允许持仓过周末；仅节假日触发）
             if cfg.get("flatten_before_holiday", True) and holidays:
                 bd = dt.date.fromisoformat(b["date"])
-                if is_pre_closure_day(bd, holidays):
+                if is_pre_closure_day(bd, holidays, only_holidays=True):
                     realized_pts += ((b["close"] - fill) if d == "long" else (fill - b["close"])) * remaining
                     remaining = 0
                     exit_k, exit_reason, exit_price = k, "pre_flatten", b["close"]

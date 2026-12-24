@@ -29,7 +29,8 @@ from common import (CLOSED_TRADES_PATH, POSITION_PATH, beijing_now, fetch_daily,
 
 EXIT_CN = {
     "stop": "止损", "tp2": "止盈2", "time": "到期",
-    "pre_flatten": "节前强平", "pre_flatten_cancel": "节前撤单", "expired": "挂单失效",
+    "pre_flatten": "节前强平", "pre_flatten_cancel": "节前撤单",
+    "roll_flatten": "换月前强平", "roll_cancel": "换月前撤单", "expired": "挂单失效",
 }
 
 
@@ -40,7 +41,7 @@ def dir_cn(d):
 def last_complete_week(today):
     """返回「统计窗口」的起止日期：(窗口起始日, 今天)。
     取「最近 7 天」作为周报窗口，而不是「上一个完整 ISO 周」，
-    这样周六 0 点跑的时候，本周刚发生的平仓（如周五止损）不会被遗漏，
+    这样周六 0 点跑的时候，本周刚发生的平仓（如节前/换月前离场）不会被遗漏，
     也不会把补归档的老平仓（如 10 天前）错算进本周。
     """
     start = today - dt.timedelta(days=6)
@@ -107,9 +108,9 @@ def main():
         seen[t["id"]] = t
     week_new = list(seen.values())
 
-    # -------- 真实成交的 PnL（pnl != 0）vs 挂单未成交（pnl == 0 的 expired/pre_flatten_cancel）--------
+    # -------- 真实成交的 PnL（pnl != 0）vs 挂单未成交（pnl == 0 的失效/撤单）--------
     real_pnl = [t for t in week_closed if t.get("pnl", 0) != 0]
-    no_fill = [t for t in week_closed if t.get("pnl", 0) == 0 and t.get("exit_reason") in ("expired", "pre_flatten_cancel")]
+    no_fill = [t for t in week_closed if t.get("pnl", 0) == 0 and t.get("exit_reason") in ("expired", "pre_flatten_cancel", "roll_cancel")]
 
     # -------- 各 exit_reason 细分 --------
     by_reason = {}
@@ -200,7 +201,7 @@ def build_system_obs(week_closed, cfg):
 
         # 未成交原因统计
         reason = t.get("exit_reason")
-        if reason in ("expired", "pre_flatten_cancel"):
+        if reason in ("expired", "pre_flatten_cancel", "roll_cancel"):
             obs["no_fill_reasons"][reason] = obs["no_fill_reasons"].get(reason, 0) + 1
 
         # 持仓天数（仅真实成交）
@@ -338,6 +339,7 @@ def build_markdown(cfg, today, last_mon, last_sun,
     lines.append("| 平均持仓天数 | {} 天 |".format(round(sys_obs["avg_holding_days"], 1) if sys_obs["holding_days"] else "-"))
     lines.append("| 挂单过期未成交 | {} 笔 |".format(sys_obs["no_fill_reasons"].get("expired", 0)))
     lines.append("| 节前撤单 | {} 笔 |".format(sys_obs["no_fill_reasons"].get("pre_flatten_cancel", 0)))
+    lines.append("| 换月撤单 | {} 笔 |".format(sys_obs["no_fill_reasons"].get("roll_cancel", 0)))
     lines.append("")
     lines.append("**系统优化建议（待 rule_evolution.py 回测验证）**：")
     for adv in sys_obs["advice"]:

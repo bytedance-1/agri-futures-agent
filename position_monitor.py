@@ -12,8 +12,10 @@ position_monitor.py —— 持仓监控
 3. 第一止盈触发（>=2手：减仓 60% + 止损上移保本；1手：止损上移保本并继续持有）
 4. 第二止盈触发（全部平仓）
 5. 持仓满 N 个交易日到期平仓
-6. 周末/长假前强制平仓（持仓不过周末/节假日：在当日 14:30 后，若距下一交易日 >= 3 天，
-   则市价平掉所有持仓，并撤销当日未成交挂单）
+6. 节假日前强制离场（允许持仓过周末；仅法定休市日前最后一个交易日 14:30 后，
+   市价平掉所有持仓，并撤销当日未成交挂单）
+7. 主力合约换月前强制离场（换月窗口内 14:30 后，市价平掉持仓、撤销未成交挂单，
+   不持仓过主力换月）
 
 说明：为避免“滑点/先后顺序”无法还原导致的失真，本脚本采用保守判定：
 - 已隔日持有的仓位：用当日最高/最低价判定是否触发（真实条件单会成交）；
@@ -36,8 +38,8 @@ import datetime as dt
 
 from common import (POSITION_PATH, STATE_PATH, CLOSED_TRADES_PATH, append_closed_trade,
                     beijing_now, fetch_daily,
-                    fetch_realtime, is_pre_closure_day, load_config, load_json,
-                    market_holidays, push, save_json)
+                    fetch_realtime, is_contract_roll_day, is_pre_closure_day, load_config,
+                    load_json, market_holidays, push, save_json)
 
 
 def dir_cn(d):
@@ -118,15 +120,15 @@ def main():
     holidays = market_holidays(cfg, today_d)
 
     # ====== 强平/风险关 ======
-    # 允许持仓过周末，只在两个时段触发强平操作建议：
-    # 1. 长假前最后一交易日（gap >= 7 天，only_holidays=True）
-    # 2. 主力换月窗口（每月第 3 周五 ±2 交易日）
+    # 允许持仓过周末，只在两个时段触发强制离场：
+    # 1. 法定节假日前最后交易日（周末不触发）
+    # 2. 主力合约换月窗口（每月第 3 周五前 2 个交易日至换月日）
     flatten_now = (
         cfg.get("flatten_before_holiday", True)
         and is_pre_closure_day(today_d, holidays, only_holidays=True)
         and beijing_now().strftime("%H:%M") >= cfg.get("flatten_time", "14:30")
     )
-    is_roll_day, roll_target = is_contract_roll_day(today_d)
+    is_roll_day, roll_target = is_contract_roll_day(today_d, holidays)
     roll_now = is_roll_day and beijing_now().strftime("%H:%M") >= cfg.get("flatten_time", "14:30")
 
     events = []
@@ -149,14 +151,23 @@ def main():
 
         # ---------------- 挂单待成交 ----------------
         if p["status"] == "pending":
-            # --- 优先级 1：节前强平 ---
+            # --- 优先级 1：节前/换月前撤单 ---
             if flatten_now and p["plan_date"] == today:
                 events.append({
                     "product": p["name"], "direction": dir_cn(direction),
                     "action": "节前撤单", "price": q["last"], "pnl": 0.0,
-                    "advice": "今日为周末/长假前最后一个交易日，撤销尚未成交的挂单，不新开仓。",
+                    "advice": "今日为法定节假日前最后一个交易日，撤销尚未成交的挂单，不持仓过节假日。",
                 })
                 archive_one(p, q["last"], 0.0, "pre_flatten_cancel", today)
+                changed = True
+                continue
+            if roll_now:
+                events.append({
+                    "product": p["name"], "direction": dir_cn(direction),
+                    "action": "换月前撤单", "price": q["last"], "pnl": 0.0,
+                    "advice": f"今日处于主力换月窗口（{roll_target}），按规则不持仓过主力换月，撤销尚未成交的挂单。",
+                })
+                archive_one(p, q["last"], 0.0, "roll_cancel", today)
                 changed = True
                 continue
 
@@ -302,31 +313,31 @@ def main():
             changed = True
             continue
 
-        # ========== 长假前最后一交易日强平（gap >= 7 天，only_holidays=True）==========
-        # 周末（gap=3 天）已放行，允许持仓过周末
+        # ========== 法定节假日前强平（周末不触发，允许持仓过周末）==========
         if flatten_now:
             pnl = pnl_of(direction, fill_of(p), cur, mult, lots_open)
             events.append({
                 "product": p["name"], "direction": dir_cn(direction),
-                "action": "长假前强平", "price": cur, "pnl": pnl,
-                "advice": f"今日为长假前最后一个交易日（距下一交易日 gap≥7 天），按市价强制平仓。",
+                "action": "节前强平", "price": cur, "pnl": pnl,
+                "advice": "今日为法定节假日前最后一个交易日，按规则不持仓过节假日，市价强制平仓。",
             })
             archive_one(p, cur, pnl, "pre_flatten", today)
             changed = True
             continue
 
-        # ========== 主力换月风险提示（不自动强平，给建议让用户决策）==========
+        # ========== 主力合约换月前强平（不持仓过换月）==========
         if roll_now:
+            pnl = pnl_of(direction, fill_of(p), cur, mult, lots_open)
             events.append({
                 "product": p["name"], "direction": dir_cn(direction),
-                "action": f"{roll_target}提示", "price": cur, "pnl": 0.0,
+                "action": "换月前强平", "price": cur, "pnl": pnl,
                 "advice": (
-                    f"本月第 3 周五 {roll_target.replace('_', ' ')}，主力合约即将换月。"
-                    f"当前仍持有旧合约，建议①手动平旧仓换月后重新挂单，或②持仓到换月后自动展期。"
-                    f"规则不强制平仓，由你决定。"
+                    f"今日处于主力换月窗口（{roll_target}，每月第 3 个周五前 2 个交易日至当日），"
+                    f"按规则不持仓过主力合约换月，市价强制平仓。"
                 ),
             })
-            keep.append(p)  # 保留持仓，只给提示
+            archive_one(p, cur, pnl, "roll_flatten", today)
+            changed = True
             continue
 
         # 无触发

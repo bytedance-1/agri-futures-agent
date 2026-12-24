@@ -270,13 +270,8 @@ def main(args=None):
     state["last_signal_date"] = today
     save_json(STATE_PATH, state)
 
-    # 周四盘后：为 open 持仓生成"周五前止盈操作指引"
-    open_positions = [p for p in active if p.get("status") == "open"]
-    exit_proposals = build_friday_exit_proposals(cfg, open_positions, rt) \
-        if (today_d.weekday() == 3 and open_positions) else []
-
     md = build_markdown(cfg, today, plan_date, results, selected, active,
-                        exit_proposals, bars_by_prod, rt)
+                        bars_by_prod, rt)
     title = "【期货组合】盘后信号 {} 生成{}条挂单".format(today, len(selected))
 
     # 推送 / 写文件 / stdout 三种输出方式，由 args 控制
@@ -291,8 +286,7 @@ def main(args=None):
 
 
 def build_markdown(cfg, today, plan_date, results, selected, active,
-                   exit_proposals=None, bars_by_prod=None, rt=None):
-    exit_proposals = exit_proposals or []
+                   bars_by_prod=None, rt=None):
     lines = []
     lines.append("**信号日期**：{}　**挂单交易日**：{}".format(today, plan_date))
     lines.append("**资金**：{}元　单笔风险{}%　单品种保证金上限{}%".format(
@@ -300,10 +294,6 @@ def build_markdown(cfg, today, plan_date, results, selected, active,
         int(cfg["money"]["risk_per_trade"] * 100),
         int(cfg["money"]["max_margin_ratio"] * 100)))
     lines.append("")
-
-    # 计算挂单时机提醒：区分周五 vs 周一~周四
-    today_d = dt.date.fromisoformat(today)
-    is_friday = today_d.weekday() == 4  # Python weekday: Mon=0, Fri=4
 
     if selected:
         lines.append("### 一、新挂单计划（{}条）".format(len(selected)))
@@ -322,18 +312,13 @@ def build_markdown(cfg, today, plan_date, results, selected, active,
                 ss=fmt_int(stop_sp), ts=fmt_int(tp2_sp)))
         lines.append("")
 
-        # ---- 挂单时机提醒 ----
-        if is_friday:
-            lines.append("⚠️ **今日为周五，不要现在挂单！**")
-            lines.append("今晚夜盘直接触发会导致持仓过周末。")
-            lines.append("请等待 **今晚 23:10 周五夜盘复核任务** 推送结论后，再按结论挂单（或放弃本信号）。")
-        else:
-            lines.append("✅ **现在就挂单**（周一到周四让夜盘/次日日盘触发均可，不会持仓过周末）。")
-            for s in selected:
-                p = cfg["products"][s["product"]]
-                has_night = p.get("has_night", False)
-                if not has_night:
-                    lines.append("- {} 无夜盘，最早明日 09:00 开盘才可能触发。".format(s["name"]))
+        # ---- 挂单时机提醒（允许持仓过周末，不再按周五限制挂单）----
+        lines.append("✅ **现在就挂单**（条件单在 {} 触发；允许持仓过周末，节假日/主力换月前按规则离场）。".format(plan_date))
+        for s in selected:
+            p = cfg["products"][s["product"]]
+            has_night = p.get("has_night", False)
+            if not has_night:
+                lines.append("- {} 无夜盘，最早明日 09:00 开盘才可能触发。".format(s["name"]))
         lines.append("- 挂单仅当日({})有效；未被触发则次日自动作废。".format(plan_date))
         lines.append("")
 
@@ -377,17 +362,7 @@ def build_markdown(cfg, today, plan_date, results, selected, active,
         lines.append("### 一、新挂单计划：无（今日无满足全部条件的信号）")
         lines.append("")
 
-    # ---- 周四：周五持仓止盈操作指引 ----
-    if exit_proposals:
-        lines.append("### 二、🔔 周五持仓止盈操作指引（周四专属）")
-        lines.append("*无夜盘品种周五 14:30 代码强平，请按下方指引操作；有夜盘品种周五夜盘后可继续拿*")
-        lines.append("")
-        for prop in exit_proposals:
-            render_exit_proposal(cfg, prop, lines)
-        lines.append("")
-
-    lines.append("### {} 当前持仓/挂单（{}笔）".format(
-        "三" if exit_proposals else "二", len(active)))
+    lines.append("### 二、当前持仓/挂单（{}笔）".format(len(active)))
     if active:
         lines.append("#### 完整挂单/持仓信息")
         for p in active:
@@ -450,8 +425,7 @@ def build_markdown(cfg, today, plan_date, results, selected, active,
         lines.append("（无）")
     lines.append("")
 
-    lines.append("### {} 各品种过滤情况".format(
-        "四" if exit_proposals else "三"))
+    lines.append("### 三、各品种过滤情况")
     for prod, sig, reason in results:
         nm = cfg["products"][prod]["name"]
         if sig:
@@ -470,8 +444,7 @@ def build_markdown(cfg, today, plan_date, results, selected, active,
     if not selected and not active and bars_by_prod and rt:
         obs = build_market_observation(cfg, results, bars_by_prod, rt)
         if obs:
-            lines.append("### {} 🔎 市场观察（无信号/无持仓时自动分析）".format(
-                "五" if exit_proposals else "四"))
+            lines.append("### 四、🔎 市场观察（无信号/无持仓时自动分析）")
             lines.extend(obs)
             lines.append("")
 
@@ -607,155 +580,6 @@ def build_market_observation(cfg, results, bars_by_prod, rt):
         lines.append("**④ 下周展望**：今天量能中性偏淡，信号概率偏低。关注本周后续量能是否恢复——若周内累计 ≥2 个交易日量比≥1.2 的品种数 ≥3，下周信号概率显著回升。")
 
     return lines
-
-
-# ============================================================
-# 周四：周五持仓止盈操作指引
-# ============================================================
-def build_friday_exit_proposals(cfg, open_positions, rt):
-    """周四盘后为每个 open 持仓生成"周五前如何止盈/离场"的操作指引参数。"""
-    proposals = []
-    for p in open_positions:
-        prod = p["product"]
-        pinfo = cfg["products"][prod]
-        sym = pinfo["sina"]
-        if sym not in rt:
-            continue
-        q = rt[sym]
-        cur = float(q["last"])
-        direction = p["direction"]
-        fill = float(p.get("fill_price") or p.get("entry_price"))
-        mult = float(p["multiplier"])
-        lots = int(p.get("lots_open", p["lots"]))
-        tp1_done = p.get("tp1_done", False)
-        tp1 = float(p["tp1"])
-        tp2_orig = float(p["tp2"])
-        has_night = bool(pinfo.get("has_night", False))
-        tick = float(pinfo.get("tick", 1))
-        atr = float(p.get("atr") or 0)
-
-        pnl_now = round(
-            (fill - cur) * mult * lots if direction == "short" else
-            (cur - fill) * mult * lots, 1)
-        dist_to_tp2 = abs(tp2_orig - cur)   # 现价到原 TP2 的距离
-        dist_to_tp2_atr = dist_to_tp2 / atr if atr > 0 else 99
-
-        if not has_night:
-            # 无夜盘品种：周五 14:30 代码强平（持仓不过周末）
-            # ---- 方案 B：把 TP2 拉近 ----
-            # tp1_done=True 且已近 TP1 → 保守拉近 0.3 ATR（确保大概率能摸到）
-            # tp1_done=False 或离 TP1 还远 → 拉近 0.5 ATR
-            if tp1_done and dist_to_tp2_atr <= 1.0:
-                offset = 0.3 * atr
-            else:
-                offset = 0.5 * atr
-            raw_tp2_new = cur - offset if direction == "short" else cur + offset
-            tp2_new = round_to_tick(raw_tp2_new, tick)
-            pnl_tp2_new = round(
-                (fill - tp2_new) * mult * lots if direction == "short" else
-                (tp2_new - fill) * mult * lots, 1)
-
-            # 等 14:30 强平的预估：用现价，但盘中可能反抽 ±0.5 ATR
-            pnl_flatten_minus = round(pnl_now - 0.5 * atr * mult * lots, 1)
-            pnl_flatten_plus = round(pnl_now + 0.5 * atr * mult * lots, 1)
-
-            proposals.append({
-                "product": prod, "name": p["name"], "direction": direction,
-                "has_night": False, "tp1_done": tp1_done,
-                "fill": fill, "cur": cur, "atr": atr, "tick": tick,
-                "tp1": tp1, "tp2_orig": tp2_orig, "tp2_new": tp2_new,
-                "dist_to_tp2_atr": round(dist_to_tp2_atr, 1),
-                "pnl_now": pnl_now, "pnl_tp2_new": pnl_tp2_new,
-                "pnl_flatten_minus": pnl_flatten_minus, "pnl_flatten_plus": pnl_flatten_plus,
-                "lots": lots, "mult": mult,
-            })
-        else:
-            # 有夜盘品种：周五夜盘后仍可持有（代码不会强平，周末敞口可控）
-            # ---- 方案 B：TP2 拉近到周五收盘前能摸到的位置（1.0 ATR）----
-            offset = 1.0 * atr
-            raw_tp2_new = cur - offset if direction == "short" else cur + offset
-            tp2_new = round_to_tick(raw_tp2_new, tick)
-            pnl_tp2_new = round(
-                (fill - tp2_new) * mult * lots if direction == "short" else
-                (tp2_new - fill) * mult * lots, 1)
-
-            proposals.append({
-                "product": prod, "name": p["name"], "direction": direction,
-                "has_night": True, "tp1_done": tp1_done,
-                "fill": fill, "cur": cur, "atr": atr, "tick": tick,
-                "tp1": tp1, "tp2_orig": tp2_orig, "tp2_new": tp2_new,
-                "dist_to_tp2_atr": round(dist_to_tp2_atr, 1),
-                "pnl_now": pnl_now, "pnl_tp2_new": pnl_tp2_new,
-                "lots": lots, "mult": mult,
-            })
-    return proposals
-
-
-def render_exit_proposal(cfg, prop, lines):
-    """把 build_friday_exit_proposals 产出的单条指引渲染成 Markdown 段落。"""
-    nm = prop["name"]
-    d = dir_cn(prop["direction"])
-    pnl_now = prop["pnl_now"]
-    pnl_sign = "+" if pnl_now >= 0 else ""
-
-    lines.append("#### **{}（{}）— 现价 {} 元，浮动盈亏 {}{} 元**".format(
-        nm, d, prop["cur"], pnl_sign, round(pnl_now, 1)))
-
-    # 基础信息
-    lines.append("- 开仓价 {}　原 TP2 = {}　现价距原 TP2 = {:.1f} ATR　ATR = {}".format(
-        prop["fill"], prop["tp2_orig"], prop["dist_to_tp2_atr"], round(prop["atr"], 1)))
-    lines.append("- TP1 状态：{}　{}夜盘".format(
-        "✅ 已触发，止损已上移保本" if prop["tp1_done"] else "❌ 未触发，止损仍在初始位",
-        "有" if prop["has_night"] else "**无（周五 14:30 代码强平）**"))
-    lines.append("")
-
-    if not prop["has_night"]:
-        # 无夜盘品种
-        lines.append("**周五 14:30 代码会强平**，以下 3 选 1：")
-        lines.append("")
-        lines.append("**🟢 方案 A（推荐）：现在市价全平 → 锁定 +{:.0f} 元**".format(pnl_now))
-        lines.append("  - 操作：撤掉所有条件单，直接市价全平")
-        lines.append("  - 适用：已接近 TP1，且离原 TP2 太远（>{:.1f} ATR），赌不到".format(prop["dist_to_tp2_atr"]))
-        lines.append("")
-        lines.append("**🟡 方案 B：把 TP2 改到 {}，赌周五能摸到 → 预估 +{:.0f} 元（比现价多赚 {:.0f} 元）**".format(
-            prop["tp2_new"], prop["pnl_tp2_new"], prop["pnl_tp2_new"] - pnl_now))
-        lines.append("  - 操作：撤掉原 TP2 条件单，挂新 TP2 = {}（限价，到价市价）".format(prop["tp2_new"]))
-        lines.append("  - 注意：")
-        if prop["tp1_done"]:
-            lines.append("    - TP1 已触发（止损已上移保本 {}），保本条件单保留，到 TP2 自动平仓".format(prop["fill"]))
-        else:
-            lines.append("    - TP1 还没触发：先别改止损！到 TP1 再手动上移保本")
-        lines.append("    - **如果周五 14:30 仍未摸到 {}，代码会市价强平**，实际收益可能在 [{} ~ {}] 之间".format(
-            prop["tp2_new"],
-            prop["pnl_flatten_minus"], prop["pnl_flatten_plus"]))
-        lines.append("    - 适用：空头/多头动量仍强，且 {} 离现价 < 1 ATR（周五大概率能摸到）".format(prop["tp2_new"]))
-        lines.append("")
-        lines.append("**🔴 方案 C：不改任何条件单，等周五 14:30 代码强平**")
-        lines.append("  - 风险：盘中可能反抽，真实强平价可能比现价差 ±0.5 ATR（约 ±{} 元）".format(
-            round(0.5 * prop["atr"] * prop["mult"] * prop["lots"], 0)))
-        lines.append("  - 收益区间：[{} ~ {}] 元，取决于当天走势".format(
-            prop["pnl_flatten_minus"], prop["pnl_flatten_plus"]))
-        lines.append("")
-    else:
-        # 有夜盘品种
-        lines.append("**周五夜盘后仍可持有（代码不会强平）**，以下 3 选 1：")
-        lines.append("")
-        lines.append("**🟢 方案 A（默认）：不改任何条件单，继续按原 TP2 / 时间止损执行**")
-        lines.append("  - 周五夜盘 + 周一至周四都能继续拿，时间止损（{} 交易日）还有缓冲".format(
-            cfg["exit"]["max_hold_days"]))
-        lines.append("  - 适用：空头/多头趋势未变，原 TP2 = {} 不远".format(prop["tp2_orig"]))
-        lines.append("")
-        lines.append("**🟡 方案 B：TP2 拉近到 {}，保守落袋 → 预估 +{:.0f} 元（比现价多赚 {:.0f} 元）**".format(
-            prop["tp2_new"], prop["pnl_tp2_new"], prop["pnl_tp2_new"] - pnl_now))
-        lines.append("  - 操作：撤掉原 TP2 条件单，挂新 TP2 = {}".format(prop["tp2_new"]))
-        if prop["tp1_done"]:
-            lines.append("    （保本止损 {} 保留）".format(prop["fill"]))
-        lines.append("  - 适用：想让周五收盘前更大概率触达落袋为安")
-        lines.append("")
-        lines.append("**🔴 方案 C：周五 23:10 夜盘复核任务再决策**")
-        lines.append("  - 等周五夜盘开出后看延续性，再决定是改 TP2、还是等周一继续")
-        lines.append("  - 适用：对周五夜盘方向不确定，想等信号")
-        lines.append("")
 
 
 if __name__ == "__main__":
