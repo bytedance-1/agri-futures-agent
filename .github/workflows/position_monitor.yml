@@ -1,14 +1,12 @@
 name: position-monitor
+
+# 盘中持仓监控已改由云端定时任务执行，不再依赖 GitHub Actions 定时调度。
+# 此工作流保留为手动触发，仅作规则兜底/调试用。
 on:
-  schedule:
-    # 盘中覆盖：北京 09:00-15:30 = UTC 01:00-07:30
-    - cron: "0,30 1,2,3,4,5,6,7 * * *"
-    # 夜盘覆盖：北京 21:00-次日 02:30 = UTC 13:00-18:30
-    - cron: "0,30 13,14,15,16,17,18 * * *"
-  workflow_dispatch: {}
+  workflow_dispatch: {}   # 支持在 Actions 页面手动触发，便于测试
 
 permissions:
-  contents: write
+  contents: write          # 需要写权限把更新后的 position.json 提交回仓库
 
 concurrency:
   group: position-monitor
