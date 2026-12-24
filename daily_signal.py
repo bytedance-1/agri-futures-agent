@@ -24,9 +24,10 @@ _os.chdir(_HERE)
 # --------------------------------------------------------------------------
 import datetime as dt
 
-from common import (POSITION_PATH, STATE_PATH, build_signal, fetch_daily,
-                    fetch_realtime, load_config, load_json, market_holidays,
-                    next_trading_day, push, save_json)
+from common import (POSITION_PATH, STATE_PATH, build_signal, contract_roll_window,
+                    fetch_daily, fetch_realtime, load_config, load_json,
+                    market_holidays, next_trading_day, pre_closure_countdown,
+                    push, save_json, sma)
 
 
 def dir_cn(direction):
@@ -66,6 +67,10 @@ def main(args=None):
     active = [p for p in positions if p.get("status") in ("pending", "open")]
     held = {p["product"] for p in active}
 
+    # 主力换月窗口：不发新挂单、不开新仓（今日或下一交易日任一落在窗口内均阻断）
+    roll_block = (contract_roll_window(today_d, holidays)
+                  or contract_roll_window(dt.date.fromisoformat(plan_date), holidays))
+
     # 已占用的“关联品种组”（M 与 RM 高度相关，同时持仓等于重复风险）
     groups = [tuple(g) for g in cfg.get("correlation_groups", [])]
     occupied_groups = set()
@@ -103,7 +108,6 @@ def main(args=None):
     # 原挂单的 signal.ma20/ma60 可能是创建那天的值，需要用今日 MA 覆盖，
     # 避免 AI 复核时基于陈旧数据（比如 MA60 实际已经下移了，但挂单里还记着上周的值）
     def refresh_stale_signal(active, bars_by_prod):
-        import numpy as np
         for p in active:
             prod = p.get("product")
             sig = p.get("signal", {})
@@ -111,8 +115,8 @@ def main(args=None):
                 continue
             bars = bars_by_prod[prod]
             closes = [b["close"] for b in bars]
-            sig["ma20"] = round(float(np.mean(closes[-20:])), 2)
-            sig["ma60"] = round(float(np.mean(closes[-60:])), 2)
+            sig["ma20"] = round(float(sma(closes[-20:])), 2)
+            sig["ma60"] = round(float(sma(closes[-60:])), 2)
             if len(bars) >= 20:
                 from common import wilder_atr
                 atr = wilder_atr(bars, 20)
@@ -211,6 +215,9 @@ def main(args=None):
     selected = []
     for s in signals:
         prod = s["product"]
+        if roll_block:
+            s["skip"] = "主力换月窗口不开新仓"
+            continue
         if prod in held:
             s["skip"] = "该品种已持仓/已挂单"
             continue
@@ -271,7 +278,7 @@ def main(args=None):
     save_json(STATE_PATH, state)
 
     md = build_markdown(cfg, today, plan_date, results, selected, active,
-                        bars_by_prod, rt)
+                        bars_by_prod, rt, holidays)
     title = "【期货组合】盘后信号 {} 生成{}条挂单".format(today, len(selected))
 
     # 推送 / 写文件 / stdout 三种输出方式，由 args 控制
@@ -285,8 +292,100 @@ def main(args=None):
         print(md)
 
 
+def fmt_price(v):
+    """价格展示：最多两位小数，整数去掉小数。"""
+    try:
+        v = round(float(v), 2)
+    except Exception:
+        return v
+    return int(v) if v == int(v) else v
+
+
+def protection_price(direction, cost, cur, atr):
+    """节前保护价：空单 min(成本价, 现价-1×ATR)，多单 max(成本价, 现价+1×ATR)。"""
+    if direction == "short":
+        return min(cost, cur - 1.0 * atr)
+    return max(cost, cur + 1.0 * atr)
+
+
+def build_pre_holiday_lines(cfg, countdown, active, rt):
+    """生成「节前处理」段（从节前倒数第二个交易日起每日推送）。"""
+    lines = []
+    if countdown == 0:
+        lines.append("### ⏰ 节前处理（今日为节前最后交易日，14:30 后按规则强平）")
+    else:
+        lines.append("### ⏰ 节前处理（距节前最后交易日还剩 {} 个交易日）".format(countdown))
+    lines.append("")
+
+    open_pos = [p for p in active if p.get("status") == "open"]
+    pend_pos = [p for p in active if p.get("status") == "pending"]
+    if not open_pos and not pend_pos:
+        lines.append("- 当前无持仓/挂单，节前无需处理。")
+        lines.append("")
+        return lines
+
+    for p in open_pos:
+        prod = p["product"]
+        direction = p["direction"]
+        q = (rt or {}).get(cfg["products"][prod]["sina"], {})
+        cur = float(q.get("last") or 0)
+        cost = float(p.get("fill_price") or p.get("entry_price") or 0)
+        atr = float(p.get("atr") or 0)
+        lots = int(p.get("lots_open", p.get("lots", 1)))
+        mult = float(p.get("multiplier") or cfg["products"][prod]["multiplier"])
+
+        lines.append("#### {}（{}，{}）持仓中".format(
+            p["name"], prod, dir_cn(direction)))
+        if cur > 0 and cost > 0:
+            prot = protection_price(direction, cost, cur, atr)
+            pnl = ((cost - cur) if direction == "short" else (cur - cost)) * mult * lots
+            formula = ("min(成本价 {}, 现价 {} - 1×ATR {})".format(
+                fmt_price(cost), fmt_price(cur), fmt_price(atr))
+                if direction == "short" else
+                "max(成本价 {}, 现价 {} + 1×ATR {})".format(
+                    fmt_price(cost), fmt_price(cur), fmt_price(atr)))
+            reverse_w = "站上" if direction == "short" else "跌破"
+            lines.append("- 现价 {}，成本价 {}，ATR {}；**保护价 {}**（{}）；反向{}该价即市价平（保护价 {}）。".format(
+                fmt_price(cur), fmt_price(cost), fmt_price(atr),
+                fmt_price(prot), formula, reverse_w, fmt_price(prot)))
+            lines.append("- 浮动盈亏约 {:+0.0f} 元。三选一：".format(pnl))
+            hold_target = ("今日 14:30 后系统将按规则强平" if countdown == 0
+                           else "持有至节前最后交易日，届时节前最后交易日 14:30 后系统按规则强平")
+            lines.append("  1. **持有到节前最后交易日**：{}；期间若反向{}{}即市价平。".format(
+                hold_target, reverse_w, fmt_price(prot)))
+            lines.append("  2. **提前止盈**：把 TP1/TP2 适当拉近或到价主动平仓，先锁定部分/全部利润，同时守保护价 {}。".format(
+                fmt_price(prot)))
+            lines.append("  3. **立即市价平仓**：按现价 {} 市价平掉，直接锁定浮动盈亏 {:+0.0f} 元。".format(
+                fmt_price(cur), pnl))
+        else:
+            reverse_w = "站上" if direction == "short" else "跌破"
+            lines.append("- 缺少实时行情/成本数据，无法计算保护价；请按盘面三选一：持有到节前最后交易日 / 提前止盈 / 立即市价平。")
+            lines.append("  - 保护价口径：空单 min(成本价, 现价-1×ATR)，多单 max(成本价, 现价+1×ATR)；反向{}该价即市价平。".format(reverse_w))
+        lines.append("")
+
+    for p in pend_pos:
+        prod = p["product"]
+        direction = p["direction"]
+        if countdown == 0:
+            advice = "建议立即撤单：今日为节前最后交易日，不新开仓。"
+        elif countdown == 1:
+            advice = "建议撤单；若仍想观察，最多保留当日有效挂单，不追单、不续挂。"
+        else:
+            advice = "可继续挂单，但仅当日有效、节前不追单；若当日未触发，建议后续不再续挂。"
+        lines.append("#### {}（{}，{}）待成交挂单".format(
+            p["name"], prod, dir_cn(direction)))
+        lines.append("- 挂单价 {}，计划交易日 {}；**仅当日有效、节前不追单**。".format(
+            fmt_price(p.get("entry_price")), p.get("plan_date", "")))
+        lines.append("- 建议：{}".format(advice))
+        lines.append("")
+    return lines
+
+
 def build_markdown(cfg, today, plan_date, results, selected, active,
-                   bars_by_prod=None, rt=None):
+                   bars_by_prod=None, rt=None, holidays=None):
+    if holidays is None:
+        holidays = set((cfg or {}).get("holidays", []))
+    today_d = dt.date.fromisoformat(today)
     lines = []
     lines.append("**信号日期**：{}　**挂单交易日**：{}".format(today, plan_date))
     lines.append("**资金**：{}元　单笔风险{}%　单品种保证金上限{}%".format(
@@ -294,6 +393,19 @@ def build_markdown(cfg, today, plan_date, results, selected, active,
         int(cfg["money"]["risk_per_trade"] * 100),
         int(cfg["money"]["max_margin_ratio"] * 100)))
     lines.append("")
+
+    # 主力换月窗口提示（窗口内不发新挂单、不开新仓）
+    roll_block = (contract_roll_window(today_d, holidays)
+                  or contract_roll_window(dt.date.fromisoformat(plan_date), holidays))
+    if roll_block:
+        lines.append("⚠️ **主力换月窗口（{}）**：今日/下一交易日处于换月窗口，按规则不发新挂单、不开新仓；窗口内未成交挂单将撤销。".format(
+            roll_block["target"]))
+        lines.append("")
+
+    # 节前处理段：节前倒数第二个交易日起每日推送
+    countdown = pre_closure_countdown(today_d, holidays)
+    if countdown is not None:
+        lines.extend(build_pre_holiday_lines(cfg, countdown, active, rt))
 
     if selected:
         lines.append("### 一、新挂单计划（{}条）".format(len(selected)))

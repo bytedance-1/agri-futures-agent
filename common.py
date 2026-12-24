@@ -147,15 +147,34 @@ def is_pre_closure_day(today, holidays=None, min_gap=4, only_holidays=True):
     return False
 
 
-def is_contract_roll_day(today, holidays=None, advance_days=2):
-    """今日是否处于「主力合约换月窗口」（简化规则，具体口径待用户确认）。
+def pre_closure_countdown(today, holidays=None, max_days=2):
+    """距下一个法定节假日前最后交易日的交易日数。
 
-    现状约定：每月第 3 个周五视为主力换月锚点，窗口为锚点前 advance_days 个
-    交易日至锚点当日（跳过周末与法定休市日）。进入窗口后按“不持仓过换月”
-    处理：平掉持仓、撤销未成交挂单。
+    返回:
+        0 -> 今天就是节前最后交易日
+        1 -> 明天是节前最后交易日
+        2 -> 1 个交易日后是节前最后交易日（节前倒数第二个交易日）
+        None -> 不在节前 T-2 及以内（普通周末/平日均返回 None）
+    """
+    holidays = holidays or set()
+    if today.weekday() >= 5 or today.isoformat() in holidays:
+        return None
+    d = today
+    for k in range(max_days + 1):
+        if is_pre_closure_day(d, holidays, only_holidays=True):
+            return k
+        d = next_trading_day(d, holidays)
+    return None
 
-    返回: (is_roll_day: bool, roll_target: str)
-        roll_target 示例：'2026-12-主力换月'
+
+def contract_roll_window(today, holidays=None, advance_days=2):
+    """返回 today 所在的主力合约换月窗口信息；不在窗口内返回 None。
+
+    口径（沿用现状，用户已确认）：
+    - 每月第 3 个周五为换月锚点（也叫换月日）
+    - 窗口 = 锚点前 advance_days 个交易日至锚点当日（跳过周末与法定休市日）
+
+    返回字段：start / anchor / target / is_first / is_last
     """
     import calendar as cal
     y, m = today.year, today.month
@@ -163,7 +182,7 @@ def is_contract_roll_day(today, holidays=None, advance_days=2):
     friday_candidates = [d for d in range(15, 22)
                          if cal.weekday(y, m, d) == 4]  # weekday 4=Friday
     if not friday_candidates:
-        return False, None
+        return None
     anchor = dt.date(y, m, friday_candidates[0])
 
     start = anchor
@@ -173,7 +192,25 @@ def is_contract_roll_day(today, holidays=None, advance_days=2):
             break
 
     if start <= today <= anchor:
-        return True, f"{y}-{m:02d}-主力换月"
+        return {
+            "start": start,
+            "anchor": anchor,
+            "target": f"{y}-{m:02d}-主力换月",
+            "is_first": today == start,
+            "is_last": today == anchor,
+        }
+    return None
+
+
+def is_contract_roll_day(today, holidays=None, advance_days=2):
+    """今日是否处于「主力合约换月窗口」。
+
+    返回: (is_roll_day: bool, roll_target: str)
+        roll_target 示例：'2026-12-主力换月'
+    """
+    info = contract_roll_window(today, holidays, advance_days)
+    if info:
+        return True, info["target"]
     return False, None
 
 
