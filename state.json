@@ -4,13 +4,13 @@
     "JD": "2026-11-03"
   },
   "last_signal_date": "2026-12-29",
-  "last_monitor_time": "2026-12-04 15:22:05",
+  "last_monitor_time": "2026-12-29 15:17:00",
   "last_manual_close": null,
   "last_close": {
-    "id": "CS-20261201-S",
-    "product": "CS",
-    "pnl": -60.0,
-    "close_price": 2422.0,
-    "exit_reason": "pre_flatten"
+    "id": "PK-20261223-S",
+    "product": "PK",
+    "pnl": 0.0,
+    "close_price": 7470.0,
+    "exit_reason": "stop"
   }
 }
