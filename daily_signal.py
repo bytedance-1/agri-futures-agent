@@ -26,7 +26,7 @@ import datetime as dt
 
 from common import (POSITION_PATH, STATE_PATH, build_signal, contract_roll_window,
                     fetch_daily, fetch_realtime, load_config, load_json,
-                    market_holidays, next_trading_day, pre_closure_countdown,
+                    market_holidays, next_trading_day, pre_closure_info,
                     push, save_json, sma)
 
 
@@ -308,13 +308,17 @@ def protection_price(direction, cost, cur, atr):
     return max(cost, cur + 1.0 * atr)
 
 
-def build_pre_holiday_lines(cfg, countdown, active, rt):
+def build_pre_holiday_lines(cfg, countdown, active, rt,
+                            holiday_name="法定节假日", closure_date=None):
     """生成「节前处理」段（从节前倒数第二个交易日起每日推送）。"""
     lines = []
     if countdown == 0:
-        lines.append("### ⏰ 节前处理（今日为节前最后交易日，14:30 后按规则强平）")
+        lines.append("### ⏰ 节前处理（今日为{}前最后交易日，14:30 后按规则强平）".format(
+            holiday_name))
     else:
-        lines.append("### ⏰ 节前处理（距节前最后交易日还剩 {} 个交易日）".format(countdown))
+        date_txt = "，最后交易日 {}".format(closure_date.isoformat()) if closure_date else ""
+        lines.append("### ⏰ 节前处理（距{}前最后交易日还剩 {} 个交易日{}）".format(
+            holiday_name, countdown, date_txt))
     lines.append("")
 
     open_pos = [p for p in active if p.get("status") == "open"]
@@ -350,7 +354,7 @@ def build_pre_holiday_lines(cfg, countdown, active, rt):
                 fmt_price(prot), formula, reverse_w, fmt_price(prot)))
             lines.append("- 浮动盈亏约 {:+0.0f} 元。三选一：".format(pnl))
             hold_target = ("今日 14:30 后系统将按规则强平" if countdown == 0
-                           else "持有至节前最后交易日，届时节前最后交易日 14:30 后系统按规则强平")
+                           else "持有至{}前最后交易日，届时 14:30 后系统按规则强平".format(holiday_name))
             lines.append("  1. **持有到节前最后交易日**：{}；期间若反向{}{}即市价平。".format(
                 hold_target, reverse_w, fmt_price(prot)))
             lines.append("  2. **提前止盈**：把 TP1/TP2 适当拉近或到价主动平仓，先锁定部分/全部利润，同时守保护价 {}。".format(
@@ -367,7 +371,7 @@ def build_pre_holiday_lines(cfg, countdown, active, rt):
         prod = p["product"]
         direction = p["direction"]
         if countdown == 0:
-            advice = "建议立即撤单：今日为节前最后交易日，不新开仓。"
+            advice = "建议立即撤单：今日为{}前最后交易日，不新开仓。".format(holiday_name)
         elif countdown == 1:
             advice = "建议撤单；若仍想观察，最多保留当日有效挂单，不追单、不续挂。"
         else:
@@ -403,9 +407,11 @@ def build_markdown(cfg, today, plan_date, results, selected, active,
         lines.append("")
 
     # 节前处理段：节前倒数第二个交易日起每日推送
-    countdown = pre_closure_countdown(today_d, holidays)
-    if countdown is not None:
-        lines.extend(build_pre_holiday_lines(cfg, countdown, active, rt))
+    pre_info = pre_closure_info(today_d, holidays)
+    if pre_info:
+        lines.extend(build_pre_holiday_lines(
+            cfg, pre_info["countdown"], active, rt,
+            pre_info["holiday_name"], pre_info["closure_date"]))
 
     if selected:
         lines.append("### 一、新挂单计划（{}条）".format(len(selected)))

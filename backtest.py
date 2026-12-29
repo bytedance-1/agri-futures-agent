@@ -111,6 +111,7 @@ def simulate(cfg, product, bars, holidays=None):
                     realized_pts += ((tp1 - fill) if d == "long" else (fill - tp1)) * close
                     remaining -= close
                 cur_stop = fill  # 止损上移保本
+            # 时间止损：开仓日 k=j 不计入持有天数，k-j 即已持有交易日数（与 live 同口径）
             if (k - j) >= int(ex["max_hold_days"]):
                 realized_pts += ((b["close"] - fill) if d == "long" else (fill - b["close"])) * remaining
                 remaining = 0

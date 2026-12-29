@@ -11,7 +11,8 @@ position_monitor.py —— 持仓监控
 2. 止损触发
 3. 第一止盈触发（>=2手：减仓 60% + 止损上移保本；1手：止损上移保本并继续持有）
 4. 第二止盈触发（全部平仓）
-5. 持仓满 N 个交易日到期平仓
+5. 持仓满 N 个交易日到期平仓（开仓日不计入持有天数；第 N 个交易日为开仓后
+   第 N 个交易日，遇周末/节假日顺延；每个监控时点检查，达到当天首个监控时点触发）
 6. 节假日前强制离场（允许持仓过周末；仅法定休市日前最后一个交易日 14:30 后，
    市价平掉所有持仓，并撤销当日未成交挂单）
 7. 主力合约换月窗口：窗口内不发新挂单、未成交 pending 一律撤销；窗口第一天推送
@@ -38,9 +39,9 @@ import math
 import datetime as dt
 
 from common import (POSITION_PATH, STATE_PATH, CLOSED_TRADES_PATH, append_closed_trade,
-                    beijing_now, contract_roll_window, fetch_daily,
-                    fetch_realtime, is_pre_closure_day, load_config,
-                    load_json, market_holidays, push, save_json)
+                    beijing_now, contract_roll_window, fetch_realtime,
+                    is_pre_closure_day, load_config, load_json, market_holidays,
+                    push, save_json)
 
 
 def dir_cn(d):
@@ -52,11 +53,26 @@ def add_days(date_str, n):
     return d.isoformat()
 
 
-def trading_days_held(cfg, product, open_date, today):
-    """统计 open_date 之后、today(含)之前已过去的交易日数量。"""
+def trading_days_held(cfg, product, open_date, today, holidays=None):
+    """已持有交易日数：开仓日不计入，统计 open_date 之后至 today（含）的交易日数量。
+
+    口径说明（与 backtest.py 的 k-j >= max_hold_days 一致）：
+    - 只数交易日（周一~周五且非法定休市日），周末/节假日自动顺延；
+    - 不依赖当日日线 K 线是否已落库，按交易日历直接计算；
+    - 例：12-24 开仓 → 12-25=1、12-28=2、12-29=3、12-30=4，
+      max_hold_days=4 时于 12-30 达到阈值触发时间止损。
+    """
     try:
-        bars = fetch_daily(cfg["products"][product]["sina"], 40)
-        return sum(1 for b in bars if open_date < b["date"] <= today)
+        if holidays is None:
+            holidays = set((cfg or {}).get("holidays", []))
+        d = dt.date.fromisoformat(open_date) + dt.timedelta(days=1)
+        end = dt.date.fromisoformat(today)
+        n = 0
+        while d <= end:
+            if d.weekday() < 5 and d.isoformat() not in holidays:
+                n += 1
+            d += dt.timedelta(days=1)
+        return n
     except Exception:
         return 0
 
@@ -349,14 +365,15 @@ def main():
             keep.append(p)
             continue
 
-        # 4. 时间止损（满 N 个交易日）
-        held = trading_days_held(cfg, p["product"], open_date, today)
+        # 4. 时间止损（开仓日不计入，持有交易日数满 N 个触发）
+        held = trading_days_held(cfg, p["product"], open_date, today, holidays)
         if held >= int(cfg["exit"]["max_hold_days"]):
             pnl = pnl_of(direction, fill_of(p), cur, mult, lots_open)
             events.append({
                 "product": p["name"], "direction": dir_cn(direction),
                 "action": "到期平仓", "price": cur, "pnl": pnl,
-                "advice": "持仓满 {} 个交易日，按市价平仓。".format(cfg["exit"]["max_hold_days"]),
+                "advice": "持仓已满 {} 个交易日（开仓日不计入），按市价平仓。".format(
+                    cfg["exit"]["max_hold_days"]),
             })
             archive_one(p, cur, pnl, "time", today)
             changed = True

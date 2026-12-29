@@ -147,14 +147,45 @@ def is_pre_closure_day(today, holidays=None, min_gap=4, only_holidays=True):
     return False
 
 
-def pre_closure_countdown(today, holidays=None, max_days=2):
-    """距下一个法定节假日前最后交易日的交易日数。
+def _holiday_name_from_block(closure_date, holidays=None):
+    """根据节前最后交易日之后的休市日块推断节日名称（仅用于展示文案）。"""
+    holidays = holidays or set()
+    nxt = next_trading_day(closure_date, holidays)
+    days = []
+    d = closure_date + dt.timedelta(days=1)
+    while d < nxt:
+        if d.weekday() < 5 and d.isoformat() in holidays:
+            days.append(d)
+        d += dt.timedelta(days=1)
+    if not days:
+        return "法定节假日"
+    # 元旦：跨年休市块含 1 月 1-3 日
+    if any(x.month == 1 and x.day <= 3 for x in days):
+        return "元旦"
+    # 国庆：含 10 月 1-7 日（中秋与国庆重叠时归为国庆）
+    if any(x.month == 10 and x.day <= 7 for x in days):
+        return "国庆节"
+    m = days[0].month
+    if m == 2 or (m == 1 and days[0].day >= 15):
+        return "春节"
+    if m == 4:
+        return "清明节"
+    if m == 5:
+        return "劳动节"
+    if m == 6:
+        return "端午节"
+    if m == 9:
+        return "中秋节"
+    return "法定节假日"
 
-    返回:
-        0 -> 今天就是节前最后交易日
-        1 -> 明天是节前最后交易日
-        2 -> 1 个交易日后是节前最后交易日（节前倒数第二个交易日）
-        None -> 不在节前 T-2 及以内（普通周末/平日均返回 None）
+
+def pre_closure_info(today, holidays=None, max_days=2):
+    """节前处理信息：倒计时、节前最后交易日、节日名称；不在 T-2 内返回 None。
+
+    返回字段：
+        countdown: 0=今天就是节前最后交易日，1=明天，2=节前倒数第二个交易日
+        closure_date: 节前最后交易日（date）
+        holiday_name: 元旦/春节/清明节/劳动节/端午节/中秋节/国庆节
     """
     holidays = holidays or set()
     if today.weekday() >= 5 or today.isoformat() in holidays:
@@ -162,9 +193,26 @@ def pre_closure_countdown(today, holidays=None, max_days=2):
     d = today
     for k in range(max_days + 1):
         if is_pre_closure_day(d, holidays, only_holidays=True):
-            return k
+            return {
+                "countdown": k,
+                "closure_date": d,
+                "holiday_name": _holiday_name_from_block(d, holidays),
+            }
         d = next_trading_day(d, holidays)
     return None
+
+
+def pre_closure_countdown(today, holidays=None, max_days=2):
+    """距下一个法定节假日前最后交易日的交易日数（兼容旧调用）。
+
+    返回:
+        0 -> 今天就是节前最后交易日
+        1 -> 明天是节前最后交易日
+        2 -> 1 个交易日后是节前最后交易日（节前倒数第二个交易日）
+        None -> 不在节前 T-2 及以内（普通周末/平日均返回 None）
+    """
+    info = pre_closure_info(today, holidays, max_days)
+    return info["countdown"] if info else None
 
 
 def contract_roll_window(today, holidays=None, advance_days=2):
