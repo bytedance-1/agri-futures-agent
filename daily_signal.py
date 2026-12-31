@@ -28,6 +28,8 @@ from common import (POSITION_PATH, STATE_PATH, build_signal, contract_roll_windo
                     fetch_daily, fetch_realtime, load_config, load_json,
                     market_holidays, next_trading_day, pre_closure_info,
                     push, save_json, sma)
+from gates import (block_new_orders, compute_metrics, evaluate_gates,
+                   gates_status_str)
 
 
 def dir_cn(direction):
@@ -54,6 +56,13 @@ def main(args=None):
     positions = load_json(POSITION_PATH, [])
     state = load_json(STATE_PATH, {"cooldowns": {}})
     cooldowns = state.get("cooldowns", {})
+
+    # ====== 决策闸门评估（只加风控闸门与状态展示，不改交易参数）======
+    # 落锁状态写入 state.json；触发时会推送样本评估报告并落盘报告文件。
+    state, gate_m, gate_triggered = evaluate_gates(cfg, state, push_fn=push)
+    gate_block = block_new_orders(state, cfg)
+    if gate_block:
+        print("🚨 闸门已落锁：禁止生成新挂单，仅观察/维护已有持仓。")
 
     rt = fetch_realtime(symbols)
     if not rt:
@@ -215,6 +224,9 @@ def main(args=None):
     selected = []
     for s in signals:
         prod = s["product"]
+        if gate_block:
+            s["skip"] = "闸门已落锁，仅观察不开新仓"
+            continue
         if roll_block:
             s["skip"] = "主力换月窗口不开新仓"
             continue
@@ -278,7 +290,7 @@ def main(args=None):
     save_json(STATE_PATH, state)
 
     md = build_markdown(cfg, today, plan_date, results, selected, active,
-                        bars_by_prod, rt, holidays)
+                        bars_by_prod, rt, holidays, state, gate_m)
     title = "【期货组合】盘后信号 {} 生成{}条挂单".format(today, len(selected))
 
     # 推送 / 写文件 / stdout 三种输出方式，由 args 控制
@@ -386,7 +398,8 @@ def build_pre_holiday_lines(cfg, countdown, active, rt,
 
 
 def build_markdown(cfg, today, plan_date, results, selected, active,
-                   bars_by_prod=None, rt=None, holidays=None):
+                   bars_by_prod=None, rt=None, holidays=None,
+                   gate_state=None, gate_metrics=None):
     if holidays is None:
         holidays = set((cfg or {}).get("holidays", []))
     today_d = dt.date.fromisoformat(today)
@@ -396,6 +409,9 @@ def build_markdown(cfg, today, plan_date, results, selected, active,
         cfg["money"]["initial_capital"],
         int(cfg["money"]["risk_per_trade"] * 100),
         int(cfg["money"]["max_margin_ratio"] * 100)))
+    # 决策闸门状态行：让用户随时看到距触发还有多远（与是否落锁无关）
+    if gate_state is not None and gate_metrics is not None:
+        lines.append("**{}**".format(gates_status_str(gate_state, gate_metrics, cfg)))
     lines.append("")
 
     # 主力换月窗口提示（窗口内不发新挂单、不开新仓）

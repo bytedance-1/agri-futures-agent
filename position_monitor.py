@@ -42,6 +42,8 @@ from common import (POSITION_PATH, STATE_PATH, CLOSED_TRADES_PATH, append_closed
                     beijing_now, contract_roll_window, fetch_realtime,
                     is_pre_closure_day, load_config, load_json, market_holidays,
                     push, save_json)
+from gates import (block_new_orders, compute_metrics, evaluate_gates,
+                   gates_status_str)
 
 
 def dir_cn(d):
@@ -163,9 +165,16 @@ def main():
     positions = load_json(POSITION_PATH, [])
     state = load_json(STATE_PATH, {"cooldowns": {}})
 
+    # ====== 决策闸门评估（只加风控闸门与状态展示，不改交易参数）======
+    # 落锁后：只维护已有持仓，不提示新仓（pending 挂单不主动续挂/不催成交）。
+    state, gate_m, gate_triggered = evaluate_gates(cfg, state, push_fn=push)
+    gate_block = block_new_orders(state, cfg)
+    if gate_block:
+        print("🚨 闸门已落锁：仅维护已有持仓，不提示新仓。")
+
     active = [p for p in positions if p.get("status") in ("pending", "open")]
     if not active:
-        print("当前无持仓/挂单，退出")
+        # 即便无持仓/挂单，闸门评估（落锁/状态行）仍已完成；直接退出即可
         return
 
     syms = list(dict.fromkeys(cfg["products"][p["product"]]["sina"] for p in active))
@@ -212,6 +221,17 @@ def main():
 
         # ---------------- 挂单待成交 ----------------
         if p["status"] == "pending":
+            # --- 优先级 0：闸门落锁 → 不提示新仓，pending 挂单一律撤单归档 ---
+            if gate_block:
+                events.append({
+                    "product": p["name"], "direction": dir_cn(direction),
+                    "action": "闸门撤单", "price": q["last"], "pnl": 0.0,
+                    "advice": "【执行指令】决策闸门已落锁（停止实盘/仅观察），请立即撤销该挂单，"
+                              "不建立新仓；已有持仓仍按规则维护。",
+                })
+                archive_one(p, q["last"], 0.0, "gate_cancel", today)
+                changed = True
+                continue
             # --- 优先级 1：节前/换月前撤单 ---
             if flatten_now and p["plan_date"] == today:
                 events.append({
@@ -449,7 +469,7 @@ def main():
         save_json(STATE_PATH, state)
 
     if events:
-        md = build_markdown(events, keep, rt, cfg)
+        md = build_markdown(events, keep, rt, cfg, state, gate_m)
         title = "【期货组合】持仓提醒 {} 项".format(len(events))
         push(title, md, cfg)
         print(md)
@@ -457,9 +477,11 @@ def main():
         print("无触发事件（{} 个持仓/挂单）".format(len(active)))
 
 
-def build_markdown(events, keep, rt, cfg):
+def build_markdown(events, keep, rt, cfg, gate_state=None, gate_metrics=None):
     lines = []
     lines.append("**时间**：{}".format(beijing_now().strftime("%Y-%m-%d %H:%M:%S")))
+    if gate_state is not None and gate_metrics is not None:
+        lines.append("**{}**".format(gates_status_str(gate_state, gate_metrics, cfg)))
     lines.append("")
     lines.append("### 触发事件")
     lines.append("| 品种 | 方向 | 触发 | 价格 | 预估盈亏(元) | 操作建议 |")

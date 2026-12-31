@@ -156,6 +156,15 @@
     "max_hold_days": 4,
     "slippage_ticks": 1
   },
+  "gates": {
+    "sample_target": 40,
+    "drawdown_limit": 0.15
+  },
+  "backtest_baseline": {
+    "win_rate": 0.53,
+    "avg_pnl": 92.0,
+    "profit_factor": 1.47
+  },
   "flatten_before_holiday": true,
   "flatten_time": "14:30",
   "holidays": [
