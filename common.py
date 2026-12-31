@@ -36,6 +36,7 @@ CONFIG_PATH = os.path.join(ROOT, "config.json")
 POSITION_PATH = os.path.join(ROOT, "position.json")
 STATE_PATH = os.path.join(ROOT, "state.json")
 CLOSED_TRADES_PATH = os.path.join(ROOT, "closed_trades.json")
+OFFLINE_HOLIDAYS_PATH = os.path.join(ROOT, "offline_holidays.json")
 
 
 # ============================================================
@@ -85,9 +86,21 @@ def _fetch_holiday_year(year):
     return out
 
 
+def load_offline_holidays():
+    """读取离线休市日文件（多品种日线反推生成，覆盖 2023-2026）。失败返回空集合。"""
+    try:
+        with open(OFFLINE_HOLIDAYS_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return set(data.get("holidays", []))
+    except Exception:
+        return set()
+
+
 def market_holidays(cfg, around=None):
-    """法定休市日集合：在线获取今年/明年（自动更新），失败时回退 config['holidays']。"""
-    base = set((cfg or {}).get("holidays", []))
+    """法定休市日集合：优先用离线文件（历史年份完整兜底），再叠加在线今年/明年，
+    最后回退 config['holidays']。任一来源失败都不影响其它来源。"""
+    base = load_offline_holidays()
+    base |= set((cfg or {}).get("holidays", []))
     y = (around or beijing_now().date()).year
     base |= _fetch_holiday_year(y) | _fetch_holiday_year(y + 1)
     return base

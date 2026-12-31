@@ -1,0 +1,109 @@
+{
+  "_generated": "2026-12-31T07:18:00.811144Z",
+  "live": {
+    "n": 8,
+    "total_pnl": -186.0,
+    "wins_gt0": 2,
+    "win_rate_gt0": 0.25,
+    "wilson_gt0": {
+      "point": 0.25,
+      "low": 0.07147768885802763,
+      "high": 0.5907301208974108
+    },
+    "n_exclude_flat": 6,
+    "win_rate_exclude_flat": 0.3333333333333333,
+    "wilson_exclude_flat": {
+      "point": 0.3333333333333333,
+      "low": 0.09676933255921683,
+      "high": 0.7000116786584712
+    }
+  },
+  "backtest_four_way": {
+    "opt": {
+      "无节假日·按品种拼接": {
+        "n": 143,
+        "win_rate": 0.4685,
+        "total": 6213.0,
+        "pf": 1.13,
+        "mdd": 10572.0,
+        "mdd_peak_date": null,
+        "mdd_trough_date": null
+      },
+      "无节假日·按平仓日期时间序": {
+        "n": 143,
+        "win_rate": 0.4685,
+        "total": 6213.0,
+        "pf": 1.13,
+        "mdd": 13255.0,
+        "mdd_peak_date": "2024-04-26",
+        "mdd_trough_date": "2025-06-24"
+      },
+      "有节假日·按品种拼接": {
+        "n": 145,
+        "win_rate": 0.4552,
+        "total": 6782.0,
+        "pf": 1.15,
+        "mdd": 10458.0,
+        "mdd_peak_date": null,
+        "mdd_trough_date": null
+      },
+      "有节假日·按平仓日期时间序": {
+        "n": 145,
+        "win_rate": 0.4552,
+        "total": 6782.0,
+        "pf": 1.15,
+        "mdd": 13043.0,
+        "mdd_peak_date": "2024-05-10",
+        "mdd_trough_date": "2025-05-30"
+      }
+    },
+    "base": {
+      "无节假日·按品种拼接": {
+        "n": 165,
+        "win_rate": 0.4364,
+        "total": -769.0,
+        "pf": 0.99,
+        "mdd": 19248.0,
+        "mdd_peak_date": null,
+        "mdd_trough_date": null
+      },
+      "无节假日·按平仓日期时间序": {
+        "n": 165,
+        "win_rate": 0.4364,
+        "total": -769.0,
+        "pf": 0.99,
+        "mdd": 14606.0,
+        "mdd_peak_date": null,
+        "mdd_trough_date": "2025-04-22"
+      },
+      "有节假日·按品种拼接": {
+        "n": 167,
+        "win_rate": 0.4192,
+        "total": -3170.0,
+        "pf": 0.95,
+        "mdd": 21074.0,
+        "mdd_peak_date": null,
+        "mdd_trough_date": null
+      },
+      "有节假日·按平仓日期时间序": {
+        "n": 167,
+        "win_rate": 0.4192,
+        "total": -3170.0,
+        "pf": 0.95,
+        "mdd": 14886.0,
+        "mdd_peak_date": null,
+        "mdd_trough_date": "2025-07-16"
+      }
+    }
+  },
+  "bootstrap": {
+    "history_n": 145,
+    "history_win_rate": 0.45517241379310347,
+    "expected_winrate_sample8": 0.45424,
+    "prob_winrate_le_25pct_sample8": 0.211675,
+    "prob_winrate_le_37_5pct_sample8": 0.465335,
+    "binom_p53_le2": 0.10864263337945808,
+    "binom_p53_le3": 0.2998501343794364,
+    "binom_p47_le2": 0.18748611435409815
+  }
+}

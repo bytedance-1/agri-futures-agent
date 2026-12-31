@@ -155,6 +155,45 @@ def stats(trades):
     }
 
 
+def portfolio_stats(trades):
+    """组合层面指标：把所有品种交易按【平仓日期】合并成一条权益曲线，按时间顺序计算。
+
+    与 stats() 的区别：
+    - stats() 内的 mdd 是按品种拼接顺序逐品种累计，跨品种时间顺序被打乱，结论失真；
+    - 本函数先按 exit_date 升序再累计，反映真实时间维度上的净值/回撤路径。
+    """
+    if not trades:
+        return None
+    ordered = sorted(trades, key=lambda t: (t["exit_date"], t["product"]))
+    wins = [t for t in ordered if t["pnl"] > 0]
+    total = sum(t["pnl"] for t in ordered)
+    gp = sum(t["pnl"] for t in ordered if t["pnl"] > 0)
+    gl = abs(sum(t["pnl"] for t in ordered if t["pnl"] <= 0))
+    eq = peak = mdd = 0.0
+    mdd_start = mdd_end = None
+    peak_date = None
+    for t in ordered:
+        eq += t["pnl"]
+        if eq >= peak:
+            peak = eq
+            peak_date = t["exit_date"]
+        dd = peak - eq
+        if dd > mdd:
+            mdd = dd
+            mdd_start, mdd_end = peak_date, t["exit_date"]
+    return {
+        "n": len(ordered),
+        "win_rate": len(wins) / len(ordered),
+        "total": round(total, 1),
+        "pf": round(gp / gl, 2) if gl > 0 else float("inf"),
+        "mdd": round(mdd, 1),
+        "mdd_peak_date": mdd_start,
+        "mdd_trough_date": mdd_end,
+        "first_exit": ordered[0]["exit_date"],
+        "last_exit": ordered[-1]["exit_date"],
+    }
+
+
 def baseline_cfg(cfg):
     """还原“原始规则”：止损 1.2ATR、ATR门槛 0.8、实体 0.6%、无收盘位置/量能分位过滤、持仓 3 天。"""
     base = copy.deepcopy(cfg)
@@ -189,8 +228,14 @@ def show(label, trades_by_product):
             print("| {} | 0 | - | - | - | - | - |".format(prod))
     s = stats(all_tr)
     if s:
-        print("| **合计** | {} | {:.0%} | **{}** | {} | {} | {} |".format(
+        print("| **合计(原口径,按品种拼接)** | {} | {:.0%} | **{}** | {} | {} | {} |".format(
             s["n"], s["win_rate"], s["total"], s["pf"], s["mdd"], s["avg_days"]))
+        # 组合层面：按平仓日期时间顺序合并后的权益曲线与回撤
+        ps = portfolio_stats(all_tr)
+        if ps:
+            print("| **组合(按平仓日期时间序)** | {} | {:.0%} | {} | {} | {} | {} |".format(
+                ps["n"], ps["win_rate"], ps["total"], ps["pf"], ps["mdd"],
+                "{}~{}".format(ps["mdd_peak_date"], ps["mdd_trough_date"])))
     return s
 
 
